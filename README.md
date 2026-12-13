@@ -10,7 +10,11 @@ AutoReboot asks Android to reboot a fully managed phone after a continuous secur
 
 AutoReboot must be enrolled as **Device Owner** during Android's initial setup. For an already configured phone, this supported QR method requires a **factory reset**, which erases the phone. For a new, unconfigured phone, no extra reset is necessary.
 
-> **Before resetting anything:** open the [QR enrollment release](https://github.com/Aspyro-dev/AutoReboot-DPC/releases) on another phone, tablet or computer. Make sure a release actually contains **AutoReboot-QR.png** and its matching signed APK. Read its release notes, including any preview warnings. If there is no QR asset yet, stop. Do not reset your phone. Test on a spare device before using a daily driver.
+> **Before resetting anything:** open the [fixed v1.3 QR enrollment release](https://github.com/Aspyro-dev/AutoReboot-DPC/releases/tag/v1.3) on another phone, tablet or computer. Make sure a release actually contains **AutoReboot-QR.png** and its matching signed APK. Read its release notes, including any preview warnings. If there is no QR asset yet, stop. Do not reset your phone. Test on a spare device before using a daily driver.
+
+[**Open the universal v1.3 QR code**](https://github.com/Aspyro-dev/AutoReboot-DPC/releases/download/v1.3/AutoReboot-QR.png) · [Matching APK](https://github.com/Aspyro-dev/AutoReboot-DPC/releases/download/v1.3/AutoReboot-v1.3.apk)
+
+Everyone uses the same QR image. It is not device-specific and does not expire, as long as the original release APK stays publicly downloadable. No per-user enrollment server is involved.
 
 ### 1. Prepare
 
@@ -33,7 +37,7 @@ AutoReboot must be enrolled as **Device Owner** during Android's initial setup. 
 - Configure a PIN, pattern or password and unlock the phone once. Open AutoReboot; it should report **Ready** once its admin service connects.
 - Automatic reboot is enabled by default with a ten-hour secure-lock interval. Choose your preferred interval or pause it in the app.
 - On a spare phone, save open work and test a short interval. Unlocking before expiry must cancel the countdown. Restore your preferred interval afterward.
-- Updates to an already enrolled installation do not require another QR scan or factory reset if the APK has the same package and signing certificate. A different signing certificate cannot update your existing Device Owner app.
+- Version 1.3 is a fixed release, not an auto-updating app. Its one-time signing key is not retained. If a future version is made, it will need a separate release and QR code; users will need to back up, factory-reset and enroll again. Do not reset a working installation just to upgrade.
 
 ### Troubleshooting
 
@@ -53,7 +57,7 @@ See the [Android QR provisioning documentation](https://developers.google.com/an
 
 - Android 9 or later and a PIN, pattern or password.
 - Android must provision `com.example.autoreboot/.AutoRebootDeviceAdmin` as **Device Owner**. Installing an APK or activating an ordinary device administrator alone cannot grant this role.
-- For an existing installation, use the same application ID and signing key. Keep your key private. Test provisioning and reboot behavior on a spare device before using this on a daily driver.
+- Existing installations signed with a different key cannot update to this fixed build. Test provisioning and reboot behavior on a spare device before using this on a daily driver.
 
 The dashboard shows the Device Owner, screen lock and service states. Choose **Lock duration** to set an interval from 1 minute to 24 hours. Short intervals are useful for testing. Turning off **Automatic reboot** cancels all pending work.
 
@@ -80,7 +84,7 @@ Settings and up to 25 recent events stay in private device-protected preferences
 
 ## Release maintenance
 
-The [QR release workflow](.github/workflows/qr-release.yml) builds and tests the app, signs the release APK with a maintainer-controlled key, verifies it, and generates a matching provisioning JSON, QR PNG, and SHA-256 checksum. See [release signing instructions](docs/RELEASING.md). It never publishes an unsigned or temporary debug-signed Device Owner build. Releases are initially marked prerelease until real-device enrollment is verified. Do not reset a daily-driver phone for an untested preview.
+The [QR release workflow](.github/workflows/qr-release.yml) builds and tests the fixed v1.3 app, signs it with a randomly generated, one-time release key, verifies the signature, generates the matching QR and checks its contents. The private key is discarded. No signing secrets or ongoing release automation are needed. The workflow never replaces a published APK or QR. See [release maintenance](docs/RELEASING.md). The release is marked prerelease until real-device enrollment is verified.
 
 ## Build and test
 
