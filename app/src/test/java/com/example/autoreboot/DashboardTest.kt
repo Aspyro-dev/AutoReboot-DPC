@@ -25,12 +25,22 @@ class DashboardTest {
         ui.onNodeWithText("No activity yet.").assertIsDisplayed()
     }
 
+    @Test fun setupGuideExplainsRequiredActivationWithoutChangingSettings() {
+        ui.onNodeWithText("Set up AutoReboot").performScrollTo().performClick()
+        ui.onNodeWithText("Setup guide").assertIsDisplayed()
+        ui.onNodeWithText("Copy ADB command").assertExists()
+        ui.onNodeWithText("Open full setup guide").assertExists()
+        ui.onNodeWithText("Done").performClick()
+        ui.onNodeWithText("Setup required").assertExists()
+        ui.onNode(isToggleable()).assertIsOff().assertIsNotEnabled()
+    }
+
     @Test fun choosingDurationSurvivesRecreationAndCancelPreservesIt() {
-        ui.onNodeWithText("Lock duration").performClick()
+        ui.onNodeWithText("Lock duration").performScrollTo().performClick()
         ui.onNodeWithText("5 minutes").performScrollTo().performClick()
         ui.waitForIdle()
         ui.activityRule.scenario.recreate()
-        ui.onNodeWithText("Lock duration").performClick()
+        ui.onNodeWithText("Lock duration").performScrollTo().performClick()
         ui.onNode(hasText("5 minutes") and isSelected()).assertIsDisplayed()
         ui.onNodeWithText("Cancel").performClick()
         ui.onAllNodesWithText("5 minutes").assertCountEquals(2)

@@ -8,3 +8,8 @@ local.properties
 *.jks
 *.keystore
 keystore.properties
+
+# Local setup helper downloads
+.autoreboot-tools/
+/platform-tools/
+/AutoReboot.apk

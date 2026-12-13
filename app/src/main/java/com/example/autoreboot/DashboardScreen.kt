@@ -47,7 +47,7 @@ internal fun durationLabel(ms: Long): String {
 private data class Status(val title: String, val detail: String, val warning: Boolean = false)
 
 private fun Dashboard.status() = when {
-    !device.owner -> Status("Setup required", "Provision AutoReboot as Device Owner to enable reboots.", true)
+    !device.owner -> Status("Setup required", "Android needs a one-time Device Owner setup before AutoReboot can restart the phone.", true)
     !device.secure -> Status("Screen lock required", "Set a PIN, pattern or password in Android settings.", true)
     !settings.enabled -> Status("Paused", "Turn on automatic reboot to start monitoring locks.")
     !connected -> Status("Monitor offline", "Waiting for Android to connect the admin service.", true)
@@ -62,6 +62,7 @@ private fun Dashboard.status() = when {
 internal fun AutoRebootScreen(state: Dashboard, update: (Settings) -> Unit) {
     var selecting by rememberSaveable { mutableStateOf(false) }
     var expanded by rememberSaveable { mutableStateOf(false) }
+    var showSetup by rememberSaveable { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
     val settings = state.settings
     Surface(Modifier.fillMaxSize(), color = colors.background, contentColor = colors.onSurface) {
@@ -80,6 +81,11 @@ internal fun AutoRebootScreen(state: Dashboard, update: (Settings) -> Unit) {
                     Text("AutoReboot", Modifier.padding(start = 12.dp), fontSize = 24.sp, fontWeight = FontWeight.Bold)
                 }
                 TimerCard(state)
+                if (!state.device.owner || !state.device.secure) {
+                    Button(onClick = { showSetup = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Set up AutoReboot")
+                    }
+                }
                 Surface(shape = RoundedCornerShape(22.dp)) {
                     Column {
                         val available = state.device.owner && state.device.secure
@@ -136,6 +142,7 @@ internal fun AutoRebootScreen(state: Dashboard, update: (Settings) -> Unit) {
             }
         }
     }
+    if (showSetup) SetupGuideDialog(state.device.owner, state.device.secure) { showSetup = false }
     if (selecting) DurationDialog(settings.duration, { selecting = false }) {
         update(settings.copy(duration = it))
         selecting = false
