@@ -3,6 +3,7 @@ package com.example.autoreboot
 import android.os.SystemClock
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -73,8 +74,8 @@ internal fun AutoRebootScreen(state: Dashboard, update: (Settings) -> Unit) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
                         painterResource(R.drawable.ic_launcher_foreground), null,
-                        Modifier.size(44.dp).background(Color(0xFF112F34), RoundedCornerShape(14.dp)),
-                        tint = Color.Unspecified,
+                        Modifier.size(44.dp).background(colors.primaryContainer, RoundedCornerShape(14.dp)),
+                        tint = colors.primary,
                     )
                     Text("AutoReboot", Modifier.padding(start = 12.dp), fontSize = 24.sp, fontWeight = FontWeight.Bold)
                 }
@@ -154,14 +155,15 @@ private fun TimerCard(state: Dashboard) {
             } while (value > 0)
         }
     }
+    val colors = MaterialTheme.colorScheme
     val accent = when {
-        status.warning -> Color(0xFFFFD595)
-        !state.settings.enabled -> Color(0xFFC0D3D7)
-        else -> Color(0xFF82F2C9)
+        status.warning -> colors.error
+        !state.settings.enabled -> colors.onSurfaceVariant
+        else -> colors.primary
     }
-    val gradient = Brush.linearGradient(listOf(Color(0xFF12272F), Color(0xFF124942)))
+    val rim = Brush.linearGradient(listOf(colors.outlineVariant, accent.copy(alpha = 0.48f)))
     Column(
-        Modifier.fillMaxWidth().background(gradient, RoundedCornerShape(26.dp)).padding(22.dp),
+        Modifier.fillMaxWidth().border(1.dp, rim, RoundedCornerShape(26.dp)).padding(22.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Row(
@@ -174,22 +176,22 @@ private fun TimerCard(state: Dashboard) {
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(if (deadline == null) "Reboot after" else "Time remaining", color = Color(0xFFC0D6D5))
+                Text(if (deadline == null) "Reboot after" else "Time remaining", color = colors.onSurfaceVariant)
                 val seconds = (remaining + 999) / 1000
                 val value = when {
                     deadline == null -> durationLabel(state.settings.duration)
                     remaining == 0L -> "Due now"
                     else -> "%02d:%02d:%02d".format(seconds / 3600, seconds / 60 % 60, seconds % 60)
                 }
-                Text(value, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 34.sp,
+                Text(value, color = colors.onBackground, fontWeight = FontWeight.SemiBold, fontSize = 34.sp,
                     lineHeight = 40.sp, letterSpacing = (-1).sp)
             }
             if (LocalDensity.current.fontScale <= 1.15f) {
                 val fraction = if (deadline == null) 0.82f else remaining.toFloat() / state.settings.duration
-                Dial(accent, fraction)
+                Dial(if (state.settings.enabled) colors.primary else colors.onSurfaceVariant, fraction)
             }
         }
-        Text(status.detail, color = Color(0xFFDEEFEC), style = MaterialTheme.typography.bodyMedium)
+        Text(status.detail, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
     }
 }
 
@@ -238,6 +240,7 @@ private fun DurationDialog(selected: Long, dismiss: () -> Unit, choose: (Long) -
     AlertDialog(
         onDismissRequest = dismiss,
         containerColor = MaterialTheme.colorScheme.surface,
+        tonalElevation = 0.dp,
         title = { Text("Lock duration") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()).selectableGroup()) {
