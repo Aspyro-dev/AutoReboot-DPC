@@ -1,128 +1,160 @@
 package com.example.autoreboot
 
+import android.app.Application
+import android.app.KeyguardManager
+import android.app.admin.DevicePolicyManager
+import android.content.ComponentName
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
+import android.os.SystemClock
+import android.os.UserManager
+import androidx.core.content.edit
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
-object AutoRebootState {
-    private const val PREFS = "auto_reboot_state"
-    private const val KEY_ENABLED = "enabled"
-    private const val KEY_DURATION_MS = "duration_ms"
-    private const val KEY_TIMER_END = "timer_end"
-    private const val KEY_TIMER_START = "timer_start"
-    private const val KEY_TIMER_TOKEN = "timer_token"
-    private const val KEY_LAST_REBOOT_ATTEMPT = "last_reboot_attempt"
-    private const val KEY_LAST_REBOOT_RESULT = "last_reboot_result"
-    private const val KEY_DIAGNOSTIC_LOG = "diagnostic_log"
-    private const val KEY_WAITING_FIRST_UNLOCK = "waiting_first_unlock"
-    private const val KEY_LAST_UNLOCK = "last_unlock"
-    private const val KEY_LAST_LOCK = "last_lock"
-    private const val KEY_LAST_ALARM = "last_alarm"
-    private const val KEY_LAST_SCHEDULED = "last_scheduled"
-    private const val KEY_LAST_SCHEDULED_END = "last_scheduled_end"
-    private const val KEY_LAST_SCHEDULE_MODE = "last_schedule_mode"
-    private const val KEY_LAST_SCHEDULE_ERROR = "last_schedule_error"
+class AutoRebootApp : Application() {
+    internal val monitor by lazy { AutoRebootState(this) }
+}
 
-    private fun prefs(context: Context) =
-        context.createDeviceProtectedStorageContext()
-            .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+internal val Context.monitor get() = (applicationContext as AutoRebootApp).monitor
 
-    fun isEnabled(context: Context) = prefs(context).getBoolean(KEY_ENABLED, true)
+internal data class Dashboard(
+    val settings: Settings,
+    val device: DeviceState,
+    val connected: Boolean,
+    val alarm: Alarm?,
+    val exact: Boolean,
+    val error: String?,
+    val events: List<String>,
+)
 
-    fun setEnabled(context: Context, enabled: Boolean) {
-        prefs(context).edit().putBoolean(KEY_ENABLED, enabled).apply()
+/** The activity, service and receivers all run in one process on the main looper. */
+internal class AutoRebootState(private val context: Context) : TimerActions {
+    private val prefs = context.createDeviceProtectedStorageContext()
+        .getSharedPreferences("auto_reboot_state", Context.MODE_PRIVATE)
+    private val policy = requireNotNull(context.getSystemService(DevicePolicyManager::class.java))
+    private val keyguard = requireNotNull(context.getSystemService(KeyguardManager::class.java))
+    private val user = requireNotNull(context.getSystemService(UserManager::class.java))
+    private val power = requireNotNull(context.getSystemService(PowerManager::class.java))
+    private val scheduler = RebootScheduler(context)
+    private val handler = Handler(Looper.getMainLooper())
+    private val timer = LockTimer(this)
+    private var connected = false
+    private var settings = Settings(
+        prefs.getBoolean("enabled", true),
+        prefs.getLong("duration_ms", DEFAULT_DURATION).takeIf { it in durations } ?: DEFAULT_DURATION,
+    )
+    private var events = prefs.getString("events", null)?.lines().orEmpty()
+    private val dashboard = MutableStateFlow(snapshot())
+    val state = dashboard.asStateFlow()
+
+    init {
+        // Preserve user choices on upgrade, never import an old wall-clock deadline.
+        if (!prefs.contains("schema")) {
+            prefs.edit {
+                clear()
+                putInt("schema", 2)
+                putBoolean("enabled", settings.enabled)
+                putLong("duration_ms", settings.duration)
+            }
+        }
+        // A killed process may have missed an unlock. Retire its wakeup.
+        prefs.getString("pending", null)?.let { id ->
+            runCatching { cancel(id) }
+            record("Monitoring interrupted · old timer cleared")
+        }
     }
 
-    fun durationMs(context: Context) =
-        prefs(context).getLong(KEY_DURATION_MS, 10L * 60L * 60L * 1000L)
-
-    fun setDurationMs(context: Context, durationMs: Long) {
-        prefs(context).edit().putLong(KEY_DURATION_MS, durationMs).apply()
+    fun connect() {
+        connected = true
+        record("Monitor connected")
+        refresh()
     }
 
-    fun timerEnd(context: Context) =
-        prefs(context).getLong(KEY_TIMER_END, 0L)
-
-    fun timerStart(context: Context) =
-        prefs(context).getLong(KEY_TIMER_START, 0L)
-
-    fun timerToken(context: Context) =
-        prefs(context).getLong(KEY_TIMER_TOKEN, 0L)
-
-    fun recordLock(context: Context) {
-        prefs(context).edit().putLong(KEY_LAST_LOCK, System.currentTimeMillis()).apply()
+    fun disconnect() {
+        connected = false
+        timer.stop()
+        record("Monitor disconnected")
+        publish()
     }
 
-    fun startTimer(context: Context, endTime: Long) {
-        prefs(context).edit()
-            .putLong(KEY_TIMER_START, System.currentTimeMillis())
-            .putLong(KEY_TIMER_END, endTime)
-            .putLong(KEY_TIMER_TOKEN, endTime)
-            .apply()
+    fun update(next: Settings) {
+        require(next.duration in durations)
+        if (next == settings) return
+        settings = next
+        prefs.edit {
+            putBoolean("enabled", next.enabled)
+            putLong("duration_ms", next.duration)
+        }
+        timer.stop()
+        record(if (next.enabled) "Timer set to ${next.duration / MINUTE} min" else "Timer paused")
+        refresh()
     }
 
-    fun recordTimerScheduled(context: Context, endTime: Long, mode: String) {
-        prefs(context).edit()
-            .putLong(KEY_LAST_SCHEDULED, System.currentTimeMillis())
-            .putLong(KEY_LAST_SCHEDULED_END, endTime)
-            .putString(KEY_LAST_SCHEDULE_MODE, mode)
-            .remove(KEY_LAST_SCHEDULE_ERROR)
-            .apply()
+    fun refresh(screenOff: Boolean = false) {
+        if (connected) timer.refresh(settings, device(), SystemClock.elapsedRealtime(), screenOff)
+        publish()
     }
 
-    fun recordScheduleError(context: Context, error: String) {
-        prefs(context).edit()
-            .putLong(KEY_LAST_SCHEDULED, System.currentTimeMillis())
-            .putString(KEY_LAST_SCHEDULE_ERROR, error)
-            .apply()
+    fun unlock() {
+        timer.unlock()
+        publish()
     }
 
-    fun clearTimer(context: Context) {
-        prefs(context).edit()
-            .remove(KEY_TIMER_END)
-            .remove(KEY_TIMER_START)
-            .remove(KEY_TIMER_TOKEN)
-            .apply()
+    fun deliver(id: String) {
+        if (!connected || id != timer.alarm?.id) return
+        timer.deliver(id, settings, device(), SystemClock.elapsedRealtime())
+        publish()
     }
 
-    fun setWaitingForFirstUnlock(context: Context, waiting: Boolean) {
-        prefs(context).edit().putBoolean(KEY_WAITING_FIRST_UNLOCK, waiting).apply()
+    override fun schedule(alarm: Alarm): Boolean {
+        val exact = scheduler.schedule(alarm)
+        prefs.edit { putString("pending", alarm.id) }
+        if (alarm.checkingLock && alarm.probeDelay == LockTimer.FIRST_CHECK) {
+            // Quick checks while awake. AlarmManager also wakes us after sleep.
+            for (delay in listOf(500L, 2_000L, 5_000L, 10_000L)) {
+                handler.postDelayed({
+                    if (timer.alarm?.id == alarm.id) refresh()
+                }, delay)
+            }
+        }
+        return exact
     }
 
-    fun isWaitingForFirstUnlock(context: Context) =
-        prefs(context).getBoolean(KEY_WAITING_FIRST_UNLOCK, false)
-
-    fun recordUnlock(context: Context) {
-        prefs(context).edit().putLong(KEY_LAST_UNLOCK, System.currentTimeMillis()).apply()
+    override fun cancel(id: String) {
+        handler.removeCallbacksAndMessages(null)
+        prefs.edit { remove("pending") }
+        scheduler.cancel(id)
     }
 
-    fun recordAlarm(context: Context) {
-        prefs(context).edit().putLong(KEY_LAST_ALARM, System.currentTimeMillis()).apply()
+    override fun reboot() {
+        // Re-read the lock after cleanup, immediately before the privileged call.
+        if (!keyguard.isDeviceLocked) {
+            record("Reboot skipped · device unlocked")
+            return
+        }
+        policy.reboot(ComponentName(context, AutoRebootDeviceAdmin::class.java))
     }
 
-    fun recordDiagnostic(context: Context, message: String) {
-        val p = prefs(context)
-        val existing = p.getString(KEY_DIAGNOSTIC_LOG, "") ?: ""
-        val line = System.currentTimeMillis().toString() + " | " + message
-        val lines = (existing.split("\\n").filter { it.isNotBlank() } + line).takeLast(80)
-        p.edit().putString(KEY_DIAGNOSTIC_LOG, lines.joinToString("\\n")).apply()
+    override fun record(message: String) {
+        events = (listOf("${System.currentTimeMillis()}|$message") + events).take(25)
+        prefs.edit { putString("events", events.joinToString("\n")) }
     }
 
-    fun diagnosticLog(context: Context): String =
-        prefs(context).getString(KEY_DIAGNOSTIC_LOG, "") ?: ""
+    private fun device() = DeviceState(
+        owner = policy.isDeviceOwnerApp(context.packageName),
+        secure = keyguard.isDeviceSecure,
+        userUnlocked = user.isUserUnlocked,
+        locked = keyguard.isDeviceLocked,
+        interactive = power.isInteractive,
+    )
 
-    fun recordRebootAttempt(context: Context, result: String) {
-        prefs(context).edit()
-            .putLong(KEY_LAST_REBOOT_ATTEMPT, System.currentTimeMillis())
-            .putString(KEY_LAST_REBOOT_RESULT, result)
-            .apply()
+    private fun publish() {
+        dashboard.value = snapshot()
     }
 
-    fun lastUnlock(context: Context) = prefs(context).getLong(KEY_LAST_UNLOCK, 0L)
-    fun lastLock(context: Context) = prefs(context).getLong(KEY_LAST_LOCK, 0L)
-    fun lastAlarm(context: Context) = prefs(context).getLong(KEY_LAST_ALARM, 0L)
-    fun lastRebootAttempt(context: Context) = prefs(context).getLong(KEY_LAST_REBOOT_ATTEMPT, 0L)
-    fun lastRebootResult(context: Context) = prefs(context).getString(KEY_LAST_REBOOT_RESULT, "") ?: ""
-    fun lastScheduled(context: Context) = prefs(context).getLong(KEY_LAST_SCHEDULED, 0L)
-    fun lastScheduledEnd(context: Context) = prefs(context).getLong(KEY_LAST_SCHEDULED_END, 0L)
-    fun lastScheduleMode(context: Context) = prefs(context).getString(KEY_LAST_SCHEDULE_MODE, "never") ?: "never"
-    fun lastScheduleError(context: Context) = prefs(context).getString(KEY_LAST_SCHEDULE_ERROR, "") ?: ""
+    private fun snapshot() =
+        Dashboard(settings, device(), connected, timer.alarm, timer.exact, timer.error, events)
 }
