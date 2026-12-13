@@ -28,7 +28,8 @@ class DashboardTest {
     @Test fun setupGuideExplainsRequiredActivationWithoutChangingSettings() {
         ui.onNodeWithText("Set up AutoReboot").performScrollTo().performClick()
         ui.onNodeWithText("Setup guide").assertIsDisplayed()
-        ui.onNodeWithText("Copy ADB command").assertExists()
+        ui.onNodeWithText("Open QR releases").assertExists()
+        ui.onNodeWithText("2. Back up before resetting").assertExists()
         ui.onNodeWithText("Open full setup guide").assertExists()
         ui.onNodeWithText("Done").performClick()
         ui.onNodeWithText("Setup required").assertExists()

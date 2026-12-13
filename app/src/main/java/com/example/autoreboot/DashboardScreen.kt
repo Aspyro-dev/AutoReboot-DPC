@@ -47,7 +47,7 @@ internal fun durationLabel(ms: Long): String {
 private data class Status(val title: String, val detail: String, val warning: Boolean = false)
 
 private fun Dashboard.status() = when {
-    !device.owner -> Status("Setup required", "Android needs a one-time Device Owner setup before AutoReboot can restart the phone.", true)
+    !device.owner -> Status("Setup required", "Enroll AutoReboot using the QR code during Android setup. Open the setup guide before resetting your phone.", true)
     !device.secure -> Status("Screen lock required", "Set a PIN, pattern or password in Android settings.", true)
     !settings.enabled -> Status("Paused", "Turn on automatic reboot to start monitoring locks.")
     !connected -> Status("Monitor offline", "Waiting for Android to connect the admin service.", true)

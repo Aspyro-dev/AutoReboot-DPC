@@ -9,7 +9,9 @@ local.properties
 *.keystore
 keystore.properties
 
-# Local setup helper downloads
-.autoreboot-tools/
-/platform-tools/
-/AutoReboot.apk
+
+# Release signing materials and local output
+*.jks
+*.keystore
+*.p12
+/dist/

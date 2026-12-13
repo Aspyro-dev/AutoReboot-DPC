@@ -6,71 +6,48 @@ AutoReboot asks Android to reboot a fully managed phone after a continuous secur
 
 *Dashboard preview from a simulated Android 16 device.*
 
-## Quick start
+## Quick start — scan a QR code
 
-**An APK alone cannot enable automatic reboot.** Android requires AutoReboot to be registered as the phone's Device Owner, a powerful, device-wide management role. This is a one-time setup on a compatible phone you own and control. No root, bootloader unlock, Android Studio or paid software is needed.
+AutoReboot must be enrolled as **Device Owner** during Android's initial setup. For an already configured phone, this supported QR method requires a **factory reset**, which erases the phone. For a new, unconfigured phone, no extra reset is necessary.
 
-### 1. Get the app and setup helper
+> **Before resetting anything:** open the [QR enrollment release](https://github.com/Aspyro-dev/AutoReboot-DPC/releases) on another phone, tablet or computer. Make sure a release actually contains **AutoReboot-QR.png** and its matching signed APK. Read its release notes, including any preview warnings. If there is no QR asset yet, stop. Do not reset your phone. Test on a spare device before using a daily driver.
 
-- [Download the APK from Releases](https://github.com/Aspyro-dev/AutoReboot-DPC/releases/latest). Open it on your phone and allow installation from the trusted browser/file manager if Android asks. Open AutoReboot: it should say **Setup required**.
-- On a trusted computer, [download the setup files (ZIP)](https://github.com/Aspyro-dev/AutoReboot-DPC/archive/refs/heads/main.zip) and extract them.
-- Use Android 9 or newer. Back up important files and verify account recovery credentials before changing device settings. Android's ADB development provisioning normally requires no accounts, other users or work profiles. On some devices, a factory reset is required; do not reset just to try this app unless you have a verified backup and understand the consequences. Do not enroll a corporate/school-managed or shared phone.
+### 1. Prepare
 
-### 2. Prepare your phone
+- Use an Android 9+ phone you own and control. QR enrollment must be supported by its initial setup wizard. No root, bootloader unlock, ADB, USB cable, Google Workspace domain or management server is required.
+- Back up photos, files, messages, authenticator recovery codes and other important data. Verify that your backup is usable and that you know your Google/Samsung account credentials, including two-factor recovery methods. Device Owner enrollment does not bypass Factory Reset Protection (FRP), Knox enrollment, or other existing management.
+- Charge the phone, have Wi-Fi available and keep the release's QR image open on a second screen. Do not use an ordinary QR scanner on an already configured phone. Do not download the APK to the phone being reset.
+- Understand that Android will identify the phone as managed and may restrict uninstalling AutoReboot. Use only a personal, authorized phone, never a work/school-managed device.
 
-1. Search Android Settings for **Build number** and tap it seven times, then authenticate if requested. On Samsung, it is under Settings > About phone > Software information.
-2. Open **Developer options** in Settings and turn on **USB debugging**.
-3. Connect the unlocked phone to the computer with a USB data cable. Unplug other Android devices. Approve the USB debugging prompt only for your own trusted computer.
+### 2. Factory reset and scan
 
-On Samsung, Auto Blocker may prevent both APK installation and USB debugging. If it blocks a trusted installation, temporarily turn it off in Settings > Security and privacy > Auto Blocker, then restore it after setup. Never weaken a work-managed device's policies.
+1. On a previously configured phone, use Android's normal Settings factory-reset flow after making and verifying the backup. On Samsung, search Settings for **Factory data reset** (usually under General management). A factory reset deletes local data. Do not reset if you cannot recover your accounts and data.
+2. On the first **Welcome / Let's go** screen, tap the same blank area of the screen six times in quick succession, before proceeding with the ordinary setup.
+3. When prompted, connect to Wi-Fi. On older Android versions the setup wizard may download its QR reader first.
+4. Scan **AutoReboot-QR.png** from the official release on the second screen.
+5. Review and accept Android's management disclosures. Android downloads the exact APK, verifies its SHA-256 checksum and installs it as Device Owner. The QR does not contain passwords or a management-server enrollment token. System apps are requested to remain enabled, though OEM behavior may vary.
+6. Complete Android setup and restore your personal data and accounts where Android allows it. Open AutoReboot. Verify **Device Owner: Granted**. If it says Required, enrollment did not succeed.
 
-### 3. Activate AutoReboot on the computer
+### 3. Finish
 
-| Computer | What to do |
-| --- | --- |
-| Windows | Open the extracted folder and double-click `setup-windows.cmd`. |
-| macOS / Linux | Open a terminal in the extracted folder, run `sh setup-mac-linux.sh`. |
-
-The helper finds ADB or offers to download Google's official Platform-Tools into a local folder (no system installation). It checks that one USB phone is connected and AutoReboot is installed, displays the phone model, and asks for explicit confirmation before requesting Device Owner. The helper does not remove accounts, wipe data, change passwords or modify other security settings.
-
-If you prefer installing the APK through the helper, save the official APK beside the scripts under the name `AutoReboot.apk`. It will ask before installing it and will not replace an already installed copy.
-
-<details>
-<summary>Manual method (if you already use ADB)</summary>
-
-Install the APK on the phone first. With [Google Platform-Tools](https://developer.android.com/tools/releases/platform-tools) available, run:
-
-```sh
-adb devices
-adb -d shell dpm set-device-owner com.example.autoreboot/.AutoRebootDeviceAdmin
-```
-
-On Windows PowerShell, use `./adb.exe` if ADB is in the current folder rather than on PATH. On macOS/Linux use `./adb` in that case. The `-d` flag selects the single connected USB device, not an emulator or Wi-Fi device. Android must print a success message. If it refuses, read the troubleshooting section instead of forcing enrollment.
-
-</details>
-
-### 4. Finish on your phone
-
-- Reopen AutoReboot. The device status should say **Device Owner: Granted**. If it does not, enrollment was not successful.
-- Set a PIN, pattern or password in Android settings if one is missing. Return to the app and look for **Ready** (or allow a moment for the admin service to connect).
-- Automatic reboot is enabled by default with a ten-hour secure-lock interval. Choose your preferred interval or switch automatic reboot off until you are ready.
-- On a spare test phone, save open work and try a short interval. Unlocking before the interval expires must cancel the countdown. Restore your preferred interval afterward.
-- Disconnect USB, disable USB debugging and revoke debugging authorizations in Developer options. Re-enable any temporary sideloading/Auto Blocker protections. ADB is not required for normal operation.
+- Configure a PIN, pattern or password and unlock the phone once. Open AutoReboot; it should report **Ready** once its admin service connects.
+- Automatic reboot is enabled by default with a ten-hour secure-lock interval. Choose your preferred interval or pause it in the app.
+- On a spare phone, save open work and test a short interval. Unlocking before expiry must cancel the countdown. Restore your preferred interval afterward.
+- Updates to an already enrolled installation do not require another QR scan or factory reset if the APK has the same package and signing certificate. A different signing certificate cannot update your existing Device Owner app.
 
 ### Troubleshooting
 
-| What you see | What to do |
+| Problem | What to do |
 | --- | --- |
-| No device, unauthorized or offline | Use a data cable, unlock the phone, enable USB debugging and accept the RSA prompt. Try another USB port; Windows may need the manufacturer's USB driver. On Linux, configure your distribution's ADB USB permissions rather than running the helper as root. |
-| More than one device | Disconnect other USB Android devices and run the helper again. |
-| Accounts already exist | Back up first. Android may refuse enrollment while Google, Samsung or other accounts are present. Remove accounts only if you own the phone, understand the local data impact and know how to restore them. Android may allow adding them back after successful provisioning. |
-| Existing owner, work profile or extra users | Android allows only one Device Owner. Do not attempt to override an existing management policy. Use an eligible spare phone instead. |
-| Device is already provisioned / setup not allowed | Some Android builds do not permit ADB enrollment after normal setup. A reset may be necessary for a fresh enrollment, but is destructive. Back up and verify recovery first; skip account sign-in during initial setup. If ADB enrollment is still refused, this method is unsupported on that device. |
-| APK not installed / signature mismatch | Install the official APK. For updates, use the same signing certificate and package. Do not uninstall a Device Owner app to resolve a signature mismatch. |
-| Device Owner granted but monitor offline | Reopen the app and allow the admin service to connect. If necessary restart the phone, unlock once, and reopen the dashboard. |
-| Want to stop using AutoReboot | Turn off Automatic reboot in the app. Device Owner is not ordinary device-admin access: Android may prevent uninstalling it. A factory reset may be required to remove ownership; verify backups first. Never reset a managed device without its owner's authorization. |
+| Six taps do not open the scanner | Return to the initial welcome screen, before ordinary setup; tap the same spot rapidly. Some OEM setup wizards do not support this method. Do not repeatedly reset an incompatible device. |
+| Cannot download QR reader or APK | Use working Wi-Fi without a captive portal; confirm the official release and APK are accessible from another device. Older firmware may have network/TLS limitations. |
+| Checksum error | Use the QR from the exact published release. Never mix QR images and APKs from different builds or bypass Android's verification. Android may require restarting enrollment. |
+| Management or account verification screen | Read the disclosure and use your own verified credentials. AutoReboot cannot override existing management or FRP. |
+| Device Owner required after setup | Normal APK installation is insufficient. Verify you used Android's initial-setup QR scanner. Do not reset again until the cause is understood. |
+| Device Owner granted but monitor offline | Reopen the app; allow the admin service to connect. If necessary restart the phone, unlock once, and reopen the dashboard. |
+| Want to stop using AutoReboot | Turn off Automatic reboot in the app. Android may prevent normal uninstall of a Device Owner; removing ownership may require a factory reset. Verify backups before doing so. |
 
-For a fresh enrollment, follow Google's [fully managed device development guide](https://developer.android.com/work/guide.html#provision_a_fully_managed_device). Android's security rules vary by device; neither the helper nor the APK can bypass them.
+See the [Android QR provisioning documentation](https://developers.google.com/android/work/play/emm-api/prov-devices#qr_code_method). Some Android builds also support ADB development provisioning, but that is not the supported end-user installation path.
 
 ## Requirements
 
@@ -100,6 +77,10 @@ Settings and up to 25 recent events stay in private device-protected preferences
 | Android denies an alarm or reboot | Inexact fallback, visible errors and no active timer after failure | LockTimerTest, MonitorTest |
 | A caller requests an unsupported management mode | System permission on provisioning and a check of the allowed modes | ProvisioningTest |
 | A setting changes without the dashboard updating | Observable state, lifecycle-aware collection and saved preferences | DashboardTest |
+
+## Release maintenance
+
+The [QR release workflow](.github/workflows/qr-release.yml) builds and tests the app, signs the release APK with a maintainer-controlled key, verifies it, and generates a matching provisioning JSON, QR PNG, and SHA-256 checksum. See [release signing instructions](docs/RELEASING.md). It never publishes an unsigned or temporary debug-signed Device Owner build. Releases are initially marked prerelease until real-device enrollment is verified. Do not reset a daily-driver phone for an untested preview.
 
 ## Build and test
 

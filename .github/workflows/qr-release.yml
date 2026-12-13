@@ -1,0 +1,135 @@
+name: Build and publish QR enrollment release
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/qr-release.yml'
+      - 'app/**'
+      - 'scripts/**'
+      - 'gradle/**'
+      - 'build.gradle.kts'
+      - 'settings.gradle.kts'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: autoreboot-qr-release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    outputs:
+      signed: ${{ steps.sign.outputs.signed }}
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: gradle
+      - name: Install Android SDK
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;37.0.0"
+      - name: Read version
+        id: version
+        run: |
+          version=$(sed -nE 's/^[[:space:]]*versionName = "([0-9]+\.[0-9]+(\.[0-9]+)?)"$/\1/p' app/build.gradle.kts)
+          test -n "$version"
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+      - name: Unit tests, lint and build
+        run: |
+          python3 -m unittest discover -s scripts -p 'test_*.py'
+          ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleRelease :app:assembleDebugAndroidTest
+      - name: Sign release APK
+        id: sign
+        env:
+          KEYSTORE_B64: ${{ secrets.AUTOREBOOT_KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.AUTOREBOOT_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.AUTOREBOOT_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.AUTOREBOOT_KEY_PASSWORD }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$KEYSTORE_B64" || -z "$KEYSTORE_PASSWORD" || -z "$KEY_ALIAS" || -z "$KEY_PASSWORD" ]]; then
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "### QR release not published: configure the four persistent signing secrets in docs/RELEASING.md. Do not reset a phone yet." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          umask 077
+          ks=$(mktemp "$RUNNER_TEMP/autoreboot-keystore.XXXXXX")
+          trap 'rm -f "$ks"' EXIT
+          printf '%s' "$KEYSTORE_B64" | base64 --decode > "$ks"
+          unset KEYSTORE_B64
+          mkdir -p dist
+          bt="$ANDROID_HOME/build-tools/37.0.0"
+          "$bt/zipalign" -P 16 -f 4 app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/aligned.apk"
+          "$bt/apksigner" sign --ks "$ks" --ks-key-alias "$KEY_ALIAS" --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEY_PASSWORD --out "dist/AutoReboot-$TAG.apk" "$RUNNER_TEMP/aligned.apk"
+          "$bt/apksigner" verify --verbose --print-certs "dist/AutoReboot-$TAG.apk"
+          rm -f "dist/AutoReboot-$TAG.apk.idsig"
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+      - name: Create QR and verify round trip
+        if: steps.sign.outputs.signed == 'true'
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/qr-venv"
+          "$RUNNER_TEMP/qr-venv/bin/pip" install 'qrcode==8.2' 'pypng==0.20220715.0'
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends zbar-tools
+          "$RUNNER_TEMP/qr-venv/bin/python" scripts/generate_provisioning.py "dist/AutoReboot-$TAG.apk" "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/AutoReboot-$TAG.apk" dist
+          zbarimg --quiet --raw dist/AutoReboot-QR.png > "$RUNNER_TEMP/decoded.json"
+          python3 -c 'import json,sys; assert json.load(open(sys.argv[1])) == json.load(open(sys.argv[2]))' dist/AutoReboot-provisioning.json "$RUNNER_TEMP/decoded.json"
+          (cd dist && sha256sum -c SHA256SUMS.txt)
+      - name: Upload signed QR bundle
+        if: steps.sign.outputs.signed == 'true'
+        uses: actions/upload-artifact@v6
+        with:
+          name: AutoReboot-QR-release
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: test-reports
+          path: app/build/reports/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  publish:
+    needs: build
+    if: needs.build.outputs.signed == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: AutoReboot-QR-release
+          path: dist
+      - name: Verify and publish immutable-by-convention QR bundle
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.build.outputs.tag }}
+        run: |
+          set -euo pipefail
+          (cd dist && sha256sum -c SHA256SUMS.txt)
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release already exists. Never overwrite an APK referenced by a QR code. Bump version for a new build."
+            exit 0
+          fi
+          gh release create "$TAG" --target "$GITHUB_SHA" --prerelease --draft \
+            --title "AutoReboot $TAG — QR enrollment preview" \
+            --notes "Android 9+. Open AutoReboot-QR.png on a second screen before resetting. The matching APK is signed and the QR checksum has been verified. This is a Device Owner enrollment preview: real-device QR enrollment and reboot behavior are not yet verified for this release. Use a spare device; back up and verify account recovery first. Factory reset erases data. Do not use an ordinary camera QR scanner. See the repository Quick start." \
+            "dist/AutoReboot-$TAG.apk" dist/AutoReboot-QR.png dist/AutoReboot-provisioning.json dist/SHA256SUMS.txt
+          gh release edit "$TAG" --draft=false --prerelease

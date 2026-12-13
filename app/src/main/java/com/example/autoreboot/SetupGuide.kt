@@ -1,8 +1,6 @@
 package com.example.autoreboot
 
 import android.content.ActivityNotFoundException
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -23,8 +21,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
-private const val GUIDE = "https://github.com/Aspyro-dev/AutoReboot-DPC#quick-start"
-private const val COMMAND = "adb -d shell dpm set-device-owner com.example.autoreboot/.AutoRebootDeviceAdmin"
+private const val GUIDE = "https://github.com/Aspyro-dev/AutoReboot-DPC#quick-start--scan-a-qr-code"
+private const val RELEASES = "https://github.com/Aspyro-dev/AutoReboot-DPC/releases"
 
 private fun openSetupIntent(context: Context, intent: Intent) {
     try {
@@ -53,23 +51,19 @@ internal fun SetupGuideDialog(owner: Boolean, secure: Boolean, dismiss: () -> Un
                     color = if (owner) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
                 )
                 if (!owner) {
-                    Text("Android only lets a Device Owner reboot the phone. Installing the APK is not enough. Setup requires a trusted computer, a USB data cable and a compatible phone you own. No root is needed.")
-                    Text("1. Back up your phone", fontWeight = FontWeight.Bold)
-                    Text("Device Owner is a powerful management role and may prevent ordinary uninstall. Android may reject setup if accounts, other users or work profiles exist. Never reset or remove accounts without a verified backup.")
-                    Text("2. Enable USB debugging", fontWeight = FontWeight.Bold)
-                    Text("In Settings, tap Build number seven times. Open Developer options, enable USB debugging, connect the unlocked phone and approve your own computer.")
-                    Text("3. Run the setup helper", fontWeight = FontWeight.Bold)
-                    Text("On your computer, open the GitHub guide below. Download the ZIP, extract it and run the Windows or macOS/Linux helper. It checks the connection and asks before granting ownership.")
+                    Text("AutoReboot must be enrolled as Device Owner during Android's initial setup. Installing the APK alone cannot enable automatic reboot.")
+                    Text("1. Check the QR release", fontWeight = FontWeight.Bold)
+                    Text("Open the official release on a second screen. Make sure AutoReboot-QR.png and its matching signed APK are available. Do not reset your phone if the QR is missing or the release is unsuitable.")
                     TextButton(
-                        onClick = {
-                            context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(
-                                ClipData.newPlainText("AutoReboot activation", COMMAND),
-                            )
-                            Toast.makeText(context, "ADB command copied", Toast.LENGTH_SHORT).show()
-                        },
+                        onClick = { openSetupIntent(context, Intent(Intent.ACTION_VIEW, Uri.parse(RELEASES))) },
                         modifier = Modifier.fillMaxWidth(),
-                    ) { Text("Copy ADB command") }
-                    Text("If Android refuses enrollment, follow the troubleshooting guide. Do not force it.")
+                    ) { Text("Open QR releases") }
+                    Text("2. Back up before resetting", fontWeight = FontWeight.Bold)
+                    Text("Factory reset erases your phone. Verify your backup and account recovery credentials. Device Owner is a powerful management role and may prevent ordinary uninstall. Use only a phone you own and control.")
+                    Text("3. Scan during initial setup", fontWeight = FontWeight.Bold)
+                    Text("At the Welcome screen, tap the same spot six times. Connect to Wi-Fi if prompted, scan the release QR from the second screen, then review and accept Android's management disclosures.")
+                    Text("4. Complete setup", fontWeight = FontWeight.Bold)
+                    Text("Android downloads and verifies the APK. Finish setup and reopen AutoReboot to check Device Owner: Granted. No USB debugging or computer software is needed.")
                 }
                 Text(
                     "Screen lock: " + if (secure) "Configured" else "Required",
@@ -82,7 +76,7 @@ internal fun SetupGuideDialog(owner: Boolean, secure: Boolean, dismiss: () -> Un
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text("Open screen lock settings") }
                 }
-                Text("After activation, return here and check Device Owner: Granted. Automatic reboot defaults to 10 hours. Disable USB debugging and restore any temporary security changes; the app no longer needs a computer.")
+                Text("After activation, return here and check Device Owner: Granted. Automatic reboot defaults to 10 hours. Updates must use the same signing certificate; they do not normally require another reset.")
                 TextButton(
                     onClick = { openSetupIntent(context, Intent(Intent.ACTION_VIEW, Uri.parse(GUIDE))) },
                     modifier = Modifier.fillMaxWidth(),
